@@ -1,0 +1,470 @@
+{
+  "name": "Smart Support Ticket Router",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "your-webhook-path",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        48
+      ],
+      "id": "d76611b2-96a5-43c7-887a-e2a02d4bc98e",
+      "name": "Webhook",
+      "webhookId": "your-webhook-id"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c4e41dc4-3831-4d82-85f3-8dfe58817ca1",
+              "leftValue": "={{ $json.body.plan_type }}",
+              "rightValue": "Pro",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        224,
+        48
+      ],
+      "id": "8eb366fe-95a6-4a3b-a64e-b22f73fa24f6",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "347ea0a9-fcf5-4b3c-a6ed-e4477a4424bf",
+              "name": "queue_priority",
+              "value": "VIP_Urgent_Queue",
+              "type": "string"
+            },
+            {
+              "id": "af12ce9f-c1dc-472b-894b-ff35bd8b0aae",
+              "name": "sla_time",
+              "value": "15 Minutes",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        448,
+        -48
+      ],
+      "id": "8b44991e-97b0-48f3-b426-19be084f4f92",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b3e2987e-15d4-4f0a-b077-709ae9ed16ca",
+              "name": "queue_priority",
+              "value": "Standard_Queue",
+              "type": "string"
+            },
+            {
+              "id": "85df5c95-ee8a-4786-8fe4-6cf28e63bca3",
+              "name": "sla_time",
+              "value": "24 Hours",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1696,
+        144
+      ],
+      "id": "3ba0df04-c587-4703-8965-7c01beb6c429",
+      "name": "Edit Fields1"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-3.5-flash-lite",
+          "mode": "list",
+          "cachedResultName": "models/gemini-3.5-flash-lite"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a senior support triage assistant for a Pro plan customer.\nCustomer Name: {{ $('Webhook').item.json.body.customer_name }}\nTicket ID: {{ $('Webhook').item.json.body.ticket_id }}\nPriority Queue: {{ $('Edit Fields').item.json.queue_priority }}\nIssue: {{ $('Webhook').item.json.body.issue_text }}\n\nAnalyze the ticket and return ONLY a single valid JSON object.\nRules:\n- Do NOT use markdown bold (**), headings, or code blocks.\n- Keep reply_draft concise (2-3 sentences), polite, and sign off simply as \"Support Team\".\n\nExact JSON schema:\n{\n  \"severity\": \"Critical | High | Medium\",\n  \"category\": \"Billing | Technical | Account | Feature\",\n  \"root_cause\": \"1-2 clear sentences explaining likely root cause\",\n  \"reply_draft\": \"Short polite customer reply signed Support Team\"\n}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        672,
+        -48
+      ],
+      "id": "1fe97a35-6205-4781-a081-c71e32446967",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_GEMINI_CREDENTIAL_ID",
+          "name": "Google Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst rawText =\n  item.content?.parts?.[0]?.text ||\n  item.text ||\n  item.output ||\n  (typeof item === \"string\" ? item : JSON.stringify(item));\n\nlet severity = \"High\";\nlet category = \"Technical\";\nlet rootCause = \"\";\nlet replyDraft = \"\";\n\ntry {\n  const cleaned = rawText.replace(/```json|```/g, \"\").trim();\n  const parsed = JSON.parse(cleaned);\n  severity = parsed.severity || severity;\n  category = parsed.category || category;\n  rootCause = parsed.root_cause || \"\";\n  replyDraft = parsed.reply_draft || \"\";\n} catch (e) {\n  const sevMatch = rawText.match(/Severity[^:\\n]*:?\\s*\\n?\\s*\\*?\\*?(Critical|High|Medium)/i);\n  if (sevMatch) severity = sevMatch[1];\n\n  const rootMatch = rawText.match(/Root cause[^:\\n]*:?\\s*\\n?([\\s\\S]*?)(?=\\n\\s*\\*?\\*?3\\.|\\n\\s*\\*?\\*?Initial reply|$)/i);\n  if (rootMatch) rootCause = rootMatch[1].replace(/\\*\\*/g, \"\").trim();\n\n  const replyMatch = rawText.match(/Initial reply[^:\\n]*:?\\s*\\n?([\\s\\S]*?)$/i);\n  if (replyMatch) replyDraft = replyMatch[1].replace(/\\*\\*/g, \"\").trim();\n}\n\nconst cleanPlaceholder = (str) =>\n  (str || \"\")\n    .replace(/\\[Your Name\\]/gi, \"\")\n    .replace(/\\[Company Name\\]/gi, \"\")\n    .replace(/\\*\\*/g, \"\")\n    .replace(/\\n{3,}/g, \"\\n\\n\")\n    .trim();\n\nrootCause = cleanPlaceholder(rootCause) || \"Needs investigation based on reported issue.\";\nreplyDraft =\n  cleanPlaceholder(replyDraft) ||\n  \"Thank you for contacting us. Our support team is looking into this and will update you shortly.\\n\\nBest regards,\\nSupport Team\";\n\nreturn [\n  {\n    json: {\n      ticket_id: $('Webhook').first().json.body?.ticket_id || \"\",\n      customer_name: $('Webhook').first().json.body?.customer_name || \"\",\n      plan_type: $('Webhook').first().json.body?.plan_type || \"\",\n      queue_priority: $('Edit Fields').first().json.queue_priority || \"\",\n      sla_time: $('Edit Fields').first().json.sla_time || \"\",\n      severity,\n      category,\n      root_cause: rootCause,\n      reply_draft: replyDraft\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        -48
+      ],
+      "id": "f4c9ecf6-1a97-44fe-9c33-1f5dfde85807",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "fromEmail": "sender@example.com",
+        "toEmail": "support-team@example.com",
+        "subject": "=[{{ $('Code in JavaScript').first().json.severity || 'ALERT' }}] Ticket {{ $('Code in JavaScript').first().json.ticket_id || $('Edit Fields').first().json.ticket_id }} - {{ $('Code in JavaScript').first().json.category || 'Support Issue' }}",
+        "emailFormat": "text",
+        "text": "=Ticket ID: {{ $('Code in JavaScript').first().json.ticket_id || $('Edit Fields').first().json.ticket_id || 'N/A' }}\nCustomer: {{ $('Code in JavaScript').first().json.customer_name || $('Edit Fields').first().json.customer_name || 'N/A' }}\nPriority: {{ $('Code in JavaScript').first().json.queue_priority || 'N/A' }} | SLA: {{ $('Code in JavaScript').first().json.sla_time || 'N/A' }}\nSeverity: {{ $('Code in JavaScript').first().json.severity || 'N/A' }} | Category: {{ $('Code in JavaScript').first().json.category || 'N/A' }}\n\nRoot Cause Hypothesis:\n{{ $('Code in JavaScript').first().json.root_cause || 'N/A' }}\n\nSuggested Reply Draft:\n{{ $('Code in JavaScript').first().json.reply_draft || 'N/A' }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1472,
+        -48
+      ],
+      "id": "dd44c004-120f-49da-942d-d1e805ffa90b",
+      "name": "Send email",
+      "webhookId": "your-email-webhook-id",
+      "credentials": {
+        "smtp": {
+          "id": "YOUR_SMTP_CREDENTIAL_ID",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ticket_id": "={{ $('Code in JavaScript').item.json.ticket_id }}",
+            "customer_name": "={{ $('Code in JavaScript').item.json.customer_name }}",
+            "plan_type": "={{ $('Code in JavaScript').item.json.plan_type }}",
+            "queue_priority": "={{ $('Code in JavaScript').item.json.queue_priority }}",
+            "sla_time": "={{ $('Code in JavaScript').item.json.sla_time }}",
+            "severity": "={{ $('Code in JavaScript').item.json.severity }}",
+            "category": "={{ $('Code in JavaScript').item.json.category }}",
+            "root_cause": "={{ $('Code in JavaScript').item.json.root_cause }}",
+            "reply_draft": "={{ $('Code in JavaScript').item.json.reply_draft }}"
+          },
+          "matchingColumns": [
+            "ticket_id"
+          ],
+          "schema": [
+            {
+              "id": "ticket_id",
+              "displayName": "ticket_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "customer_name",
+              "displayName": "customer_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "plan_type",
+              "displayName": "plan_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "queue_priority",
+              "displayName": "queue_priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sla_time",
+              "displayName": "sla_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "severity",
+              "displayName": "severity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "root_cause",
+              "displayName": "root_cause",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reply_draft",
+              "displayName": "reply_draft",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1696,
+        -48
+      ],
+      "id": "7ce83d56-3b69-4f64-9ec4-46bf6746c8e6",
+      "name": "Append or update row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"status\": \"received\",\n  \"ticket_id\": \"{{ $('Webhook').first().json.body.ticket_id }}\",\n  \"customer_name\": \"{{ $('Webhook').first().json.body.customer_name }}\",\n  \"plan_type\": \"{{ $('Webhook').first().json.body.plan_type }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1920,
+        48
+      ],
+      "id": "4fed8589-8cc2-4214-ae50-049721907d44",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "=🚨 CRITICAL SUPPORT TICKET ALERT 🚨  Ticket ID: {{ $('Code in JavaScript').first().json.ticket_id }} Customer: {{ $('Code in JavaScript').first().json.customer_name }} Plan: {{ $('Code in JavaScript').first().json.plan_type }} Priority / SLA: {{ $('Code in JavaScript').first().json.queue_priority }} | {{ $('Code in JavaScript').first().json.sla_time }} Category: {{ $('Code in JavaScript').first().json.category }}  Root Cause: {{ $('Code in JavaScript').first().json.root_cause }}  Suggested Reply Draft: {{ $('Code in JavaScript').first().json.reply_draft }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1248,
+        -48
+      ],
+      "id": "3521003e-8f9d-4508-b549-0ddba225d059",
+      "name": "Send a text message",
+      "webhookId": "your-telegram-webhook-id",
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit Fields1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send email": {
+      "main": [
+        [
+          {
+            "node": "Append or update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append or update row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields1": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a text message": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
